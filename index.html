@@ -201,7 +201,11 @@ td.keycol{background:var(--ok-soft);color:var(--ok);font-weight:600}
 .grp-h{font-size:1rem;margin:18px 0 10px;text-transform:none}
 .cls-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px}
 .cls-card{display:grid;gap:2px;text-align:left;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;color:var(--ink)}
-.cls-card:hover{border-color:var(--accent)}.cls-card b{font-size:1.05rem}.cls-card span{font-size:.85rem;color:var(--muted)}
+.cls-card:hover{border-color:var(--accent)}
+.qb-topic{display:flex;justify-content:space-between;gap:10px;width:100%;margin-top:2px;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:.9rem;text-align:left;cursor:pointer}
+.qb-topic:hover{background:var(--surface2)}.qb-topic.on{background:var(--accent);color:#fff}.qb-topic.on .num{color:#fff}
+tr[data-qbrow],tr[data-mtrow]{cursor:pointer}tr.qb-on td{background:#FDECEA}tr.mt-on td{background:#E6EEFB}
+.qb-dellist{max-height:320px;overflow:auto;margin:10px 0;padding:8px 12px 8px 30px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-align:left}.qb-dellist li{margin:5px 0}.cls-card b{font-size:1.05rem}.cls-card span{font-size:.85rem;color:var(--muted)}
 .eyebrow a{color:inherit}
 /* auto-save popup + switches */
 .autopop{position:absolute;left:12px;right:12px;bottom:12px;background:var(--surface);color:var(--ink);border-radius:14px;padding:12px 14px 0;box-shadow:0 10px 30px rgba(0,0,0,.35);overflow:hidden;animation:apIn .18s ease-out;z-index:5}
@@ -367,7 +371,7 @@ const AV={u0:7,u1:183,v0:-3,v1:207};                         // usable answer ar
 const CODE={n:34,cw:3.2,x0:(190-34*3.2)/2};
 const VER={n:3,cw:3.2,x0:22};   // marker cell + 2 bits, left of the code strip (A=00, B=01). Missing = version A.
 const VLET='AB';
-const APP_VER='31';
+const APP_VER='33';
 /* ===== The teacher's ORIGINAL sheet (pre-Bubble Tsek form): 3-digit roll, 20 items, A–E, 3×5 grid of squares, no code strip.
    Measured from "answer sheet 20.pdf" (710×1010 px image, 0.19909 mm/px). Coordinates are mm from the top-left square's centre. */
 /* ===== The school's pre-printed sheets. Two families, both measured from the school's own PDFs:
@@ -3967,12 +3971,25 @@ function banksView(){
   <div class="actions"><button class="btn" data-act="goClasses">${ICON.back} My classes</button></div>
   </section>`;
 }
+/* selected questions of the open bank: UI.qbSel = { qid: true } */
+function qbSelCount(b){const sel=UI.qbSel||{};return b?b.questions.filter(q=>sel[qid(q)]).length:0}
+function qbSelUpdate(){
+  const b=LIB.banks&&LIB.banks[UI.qbId],n=qbSelCount(b),btn=$('#qbDelSel'),clr=$('#qbSelNone');
+  if(btn){btn.disabled=!n;btn.textContent='Delete selected ('+n+')'}
+  if(clr)clr.hidden=!n;
+  const boxes=[...document.querySelectorAll('input[data-qbsel]')],on=boxes.filter(x=>x.checked).length,all=$('#qbSelAll');
+  boxes.forEach(x=>{const tr=x.closest('tr');if(tr)tr.classList.toggle('qb-on',x.checked)});
+  if(all){all.checked=boxes.length>0&&on===boxes.length;all.indeterminate=on>0&&on<boxes.length}
+}
 function bankView(){
   const b=LIB.banks&&LIB.banks[UI.qbId];if(!b){UI.view='qbanks';return banksView()}
   const L=bankLevels(b.questions),byL={},byT={};
   b.questions.forEach(q=>{const l=L.lv(q);byL[l]=(byL[l]||0)+1;const t=topicOf(q);byT[t]=(byT[t]||0)+1});
   const f=(UI.qbFind||'').trim().toLowerCase();
-  const shown=b.questions.filter(q=>!f||(q.q+' '+Object.values(q.options).join(' ')+' '+q.content).toLowerCase().includes(f));
+  /* v32: pick a topic to see only its questions, tick the ones to delete */
+  const topics=Object.keys(byT).sort(),tp=UI.qbTopic&&byT[UI.qbTopic]?UI.qbTopic:null;
+  const shown=b.questions.filter(q=>(!tp||topicOf(q)===tp)&&(!f||(q.q+' '+Object.values(q.options).join(' ')+' '+q.content).toLowerCase().includes(f)));
+  const sel=UI.qbSel||(UI.qbSel={}),vis=shown.slice(0,300),nSel=qbSelCount(b),allOn=vis.length>0&&vis.every(q=>sel[qid(q)]);
   const mx=Math.max(1,...Object.values(byL));
   return `<section class="panel">
   <div class="head"><p class="eyebrow"><a href="#" data-act="qbHome">Question banks</a> › ${esc(b.subject)}</p><h1>${esc(b.subject)}</h1>
@@ -3983,11 +4000,19 @@ function bankView(){
     <button class="btn danger" data-act="qbDelete" data-id="${b.id}">Delete bank</button></div>
   <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin:12px 0">
    <div class="card"><b>${L.kind?'By '+L.kind:'Questions'}</b>${L.levels.map(l=>`<div style="display:grid;grid-template-columns:120px 1fr 40px;gap:8px;align-items:center;margin-top:8px;font-size:.9rem"><span>${esc(l)}</span><span style="height:9px;background:var(--line);border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(byL[l]/mx*100)}%;background:var(--acc,#2152A3)"></i></span><span class="num">${byL[l]}</span></div>`).join('')}</div>
-   <div class="card"><b>By topic</b>${Object.keys(byT).sort().map(t=>`<div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:.9rem"><span>${esc(t)}</span><span class="num">${byT[t]}</span></div>`).join('')}</div>
+   <div class="card"><b>By topic</b> <span class="dim" style="font-size:.85rem">— click a topic to see its questions</span>
+    <button class="qb-topic ${tp?'':'on'}" data-act="qbTopic" data-i="-1" style="margin-top:8px"><span>All topics</span><span class="num">${b.questions.length}</span></button>
+    ${topics.map((t,i)=>`<button class="qb-topic ${tp===t?'on':''}" data-act="qbTopic" data-i="${i}"><span>${esc(t)}</span><span class="num">${byT[t]}</span></button>`).join('')}</div>
   </div>
   <div class="field" style="max-width:420px"><label for="qbFind">Search questions</label><input class="txt" id="qbFind" value="${esc(UI.qbFind||'')}" placeholder="Type a word…" autocomplete="off"></div>
-  <div class="tbl-wrap" style="max-height:520px"><table><thead><tr><th class="num">#</th><th>Question</th><th class="c">Key</th><th>${esc(L.kind||'Level')}</th><th>Topic</th></tr></thead><tbody>
-  ${shown.slice(0,300).map((q,i)=>`<tr><td class="num dim">${i+1}</td><td style="white-space:normal;min-width:220px">${esc(q.q)}<br><small class="dim">${Object.keys(q.options).sort().map(k=>`${k}) ${esc(q.options[k])}`).join(' · ')}</small></td><td class="c"><b>${q.correct}</b></td><td>${esc(L.lv(q))}</td><td>${esc(topicOf(q))}</td></tr>`).join('')}
+  <div class="toolbar" style="align-items:center;margin:4px 0 8px">
+    <span>${tp?`Topic: <b>${esc(tp)}</b> · `:''}${shown.length} question${shown.length===1?'':'s'}</span>
+    ${tp?`<button class="btn small" data-act="qbTopic" data-i="-1">Show all topics</button>`:''}
+    <span style="flex:1"></span>
+    <button class="btn small" data-act="qbSelNone" id="qbSelNone" ${nSel?'':'hidden'}>Clear selection</button>
+    <button class="btn danger" data-act="qbDelSel" id="qbDelSel" ${nSel?'':'disabled'}>Delete selected (${nSel})</button></div>
+  <div class="tbl-wrap" style="max-height:520px"><table><thead><tr><th class="c"><input type="checkbox" id="qbSelAll" title="Select all shown" aria-label="Select all shown" ${allOn?'checked':''} ${vis.length?'':'disabled'}></th><th class="num">#</th><th>Question</th><th class="c">Key</th><th>${esc(L.kind||'Level')}</th><th>Topic</th></tr></thead><tbody>
+  ${vis.map((q,i)=>{const k=qid(q);return `<tr data-qbrow="${k}" class="${sel[k]?'qb-on':''}"><td class="c"><input type="checkbox" data-qbsel="${k}" aria-label="Select question ${i+1}" ${sel[k]?'checked':''}></td><td class="num dim">${i+1}</td><td style="white-space:normal;min-width:220px">${esc(q.q)}<br><small class="dim">${Object.keys(q.options).sort().map(k=>`${k}) ${esc(q.options[k])}`).join(' · ')}</small></td><td class="c"><b>${q.correct}</b></td><td>${esc(L.lv(q))}</td><td>${esc(topicOf(q))}</td></tr>`}).join('')}
   </tbody></table></div>${shown.length>300?`<p class="help">Showing the first 300 of ${shown.length}. Search to narrow down.</p>`:''}
   <div class="actions"><button class="btn" data-act="qbHome">${ICON.back} All banks</button><button class="btn primary" data-act="mtStart" data-id="${b.id}" ${b.questions.length?'':'disabled'}>Make a test →</button></div>
   </section>`;
@@ -3997,7 +4022,39 @@ function bankView(){
 function mtState(){return UI.mt}
 function mtPool(){const m=UI.mt,b=LIB.banks[m.bankId],L=bankLevels(b.questions);return {b,L,pool:b.questions.filter(q=>m.topics[topicOf(q)]!==false)}}
 function mtAvail(){const {L,pool}=mtPool(),a={};L.levels.forEach(l=>a[l]=0);pool.forEach(q=>{const l=L.lv(q);a[l]=(a[l]||0)+1});return a}
-function mtTotal(){return Object.values(UI.mt.counts).reduce((a,b)=>a+(+b||0),0)}
+function mtTotal(){const m=UI.mt;if(m.mode==='pick')return mtPicked().length;return Object.values(m.counts).reduce((a,b)=>a+(+b||0),0)}
+/* v33: "pick them myself" — UI.mt.pick = { qid: true }, kept in bank order */
+function mtPicked(){const m=UI.mt,b=LIB.banks[m.bankId];if(!b)return [];const p=m.pick||{};return b.questions.filter(q=>p[qid(q)])}
+function mtPickUpdate(){
+  const n=mtPicked().length,t=$('#mtPickN'),g=$('[data-act=mtGenerate]'),c=$('#mtPickClear');
+  if(t)t.textContent=n+' question'+(n===1?'':'s')+' picked';
+  if(g)g.disabled=!n;if(c)c.hidden=!n;
+  const boxes=[...document.querySelectorAll('input[data-mtpick]')],on=boxes.filter(x=>x.checked).length,all=$('#mtPickAll');
+  boxes.forEach(x=>{const tr=x.closest('tr');if(tr)tr.classList.toggle('mt-on',x.checked)});
+  if(all){all.checked=boxes.length>0&&on===boxes.length;all.indeterminate=on>0&&on<boxes.length}
+}
+function mtPickTopicCounts(){
+  const m=UI.mt,b=LIB.banks[m.bankId];if(!b)return;const p=m.pick||{},topics=[...new Set(b.questions.map(topicOf))].sort();
+  document.querySelectorAll('[data-act=mtPickTopic]').forEach(x=>{const i=+x.dataset.i;if(i<0)return;const t=topics[i],k=b.questions.filter(q=>topicOf(q)===t),on=k.filter(q=>p[qid(q)]).length;x.textContent=t+' ('+(on?on+'/':'')+k.length+')'});
+}
+function mtPickPanel(b,L){
+  const m=UI.mt,p=m.pick||(m.pick={}),topics=[...new Set(b.questions.map(topicOf))].sort(),tp=m.pickTopic&&topics.includes(m.pickTopic)?m.pickTopic:null;
+  const f=(m.pickFind||'').trim().toLowerCase();
+  const shown=b.questions.filter(q=>(!tp||topicOf(q)===tp)&&(!f||(q.q+' '+Object.values(q.options).join(' ')+' '+q.content).toLowerCase().includes(f)));
+  const vis=shown.slice(0,300),n=mtPicked().length,allOn=vis.length>0&&vis.every(q=>p[qid(q)]);
+  return `<div class="card" style="margin-top:12px">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>Tick the questions for this test</b>
+      <span style="display:flex;gap:8px;align-items:center"><b id="mtPickN" style="color:var(--accent)">${n} question${n===1?'':'s'} picked</b><button class="btn small" id="mtPickClear" data-act="mtPickClear" ${n?'':'hidden'}>Clear</button></span></div>
+    <p class="help">Choose a topic to see its questions. Your ticks stay when you switch topics, so you can pick from several.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
+      <button class="btn small ${tp?'':'primary'}" data-act="mtPickTopic" data-i="-1">All topics (${b.questions.length})</button>
+      ${topics.map((t,i)=>{const k=b.questions.filter(q=>topicOf(q)===t),on=k.filter(q=>p[qid(q)]).length;return `<button class="btn small ${tp===t?'primary':''}" data-act="mtPickTopic" data-i="${i}">${esc(t)} (${on?on+'/':''}${k.length})</button>`}).join('')}</div>
+    <div class="field" style="max-width:420px;margin:0 0 8px"><label for="mtFind" class="sr-only">Search questions</label><input class="txt" id="mtFind" value="${esc(m.pickFind||'')}" placeholder="Search questions…" autocomplete="off"></div>
+    <div class="tbl-wrap" style="max-height:480px"><table><thead><tr><th class="c"><input type="checkbox" id="mtPickAll" title="Tick all shown" aria-label="Tick all shown" ${allOn?'checked':''} ${vis.length?'':'disabled'}></th><th class="num">#</th><th>Question</th><th class="c">Key</th><th>${esc(L.kind||'Level')}</th><th>Topic</th></tr></thead><tbody>
+    ${vis.map((q,i)=>{const k=qid(q);return `<tr data-mtrow="${k}" class="${p[k]?'mt-on':''}"><td class="c"><input type="checkbox" data-mtpick="${k}" aria-label="Pick question ${i+1}" ${p[k]?'checked':''}></td><td class="num dim">${i+1}</td><td style="white-space:normal;min-width:220px">${esc(q.q)}<br><small class="dim">${Object.keys(q.options).sort().map(x=>`${x}) ${esc(q.options[x])}`).join(' · ')}</small></td><td class="c"><b>${q.correct}</b></td><td>${esc(L.lv(q))}</td><td>${esc(topicOf(q))}</td></tr>`}).join('')}
+    </tbody></table></div>${shown.length>300?`<p class="help">Showing the first 300 of ${shown.length}. Search or pick a topic to narrow down.</p>`:''}${!shown.length?'<p class="help">No questions match.</p>':''}
+  </div>`;
+}
 function makeTestView(){
   const m=UI.mt;if(!m||!LIB.banks[m.bankId]){UI.view='qbanks';return banksView()}
   const {b,L}=mtPool(),av=mtAvail(),topics=[...new Set(b.questions.map(topicOf))].sort(),tot=mtTotal();
@@ -4007,11 +4064,12 @@ function makeTestView(){
      for another subject */
   if(m.classId&&!clsList.some(c=>c.id===m.classId)){const cc=getClass(m.classId);if(cc)clsList=[cc].concat(clsList)}
   const schT=TPLS[m.sheet],school=!!schT,err=school&&tot&&tot!==schT.cfg.q?`That school sheet has exactly ${schT.cfg.q} items. Set the total to ${schT.cfg.q}, or pick another sheet.`:'';
-  const prev=m.items?`<div class="card" style="margin-top:14px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>Preview · ${m.items.length} items${m.vers>1?' (version A order; B is the same questions shuffled)':''}</b><button class="btn small" data-act="mtShuffle">↻ Reshuffle</button></div>
+  const prev=m.items?`<div class="card" style="margin-top:14px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>Preview · ${m.items.length} items${m.vers>1?' (version A order; B is the same questions shuffled)':''}</b><button class="btn small" data-act="mtShuffle">↻ ${m.mode==='pick'?'Shuffle the order':'Reshuffle'}</button></div>
     <div class="tbl-wrap" style="max-height:420px;margin-top:10px"><table><tbody>${m.items.map((it,i)=>`<tr><td class="num"><b>${i+1}</b></td><td style="white-space:normal;min-width:200px">${esc(it.q)}<br><small>${Object.keys(it.options).sort().map(k=>k===it.correct?`<b style="color:var(--ok,#1B7A4A)">${k}) ${esc(it.options[k])} ✓</b>`:`<span class="dim">${k}) ${esc(it.options[k])}</span>`).join(' · ')}</small></td><td><small class="dim">${esc(it.level)}${it.topic?'<br>'+esc(it.topic):''}</small></td></tr>`).join('')}</tbody></table></div></div>`:'';
   return `<section class="panel">
   <div class="head"><p class="eyebrow"><a href="#" data-act="qbHome">Question banks</a> › <a href="#" data-act="qbOpen" data-id="${b.id}">${esc(b.subject)}</a> › Make a test</p><h1>Make a test</h1>
-  <p class="lede">Pick how many questions you want. Bubble Tsek chooses them at random, fills in the answer key, and gives you the test paper, keys, bubble sheets and the quiz game.</p></div>
+  <p class="lede">Choose the questions yourself, or say how many you want and Bubble Tsek picks them at random. Either way it fills in the answer key and gives you the test paper, keys, bubble sheets and the quiz game.</p></div>
+  <div class="field" style="margin-bottom:10px"><label>How do you want to choose the questions?</label><div class="seg">${[['pick','Pick them myself'],['auto','Generate automatically']].map(([k,l])=>`<button class="${(m.mode||'auto')===k?'on':''}" data-act="mtMode" data-v="${k}">${l}</button>`).join('')}</div></div>
   <div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))">
     <div class="field"><label for="mtTitle">Title on the paper and quiz</label><input class="txt" id="mtTitle" data-mt="title" value="${esc(m.title)}" placeholder="e.g. Living in the IT Era — Quiz 7"></div>
     <div class="field"><label for="mtExam">Exam name (grades sheet column)</label><input class="txt" id="mtExam" data-mt="exam" value="${esc(m.exam)}" placeholder="e.g. QUIZ 7"><p class="help">Same as the column in your grades sheet.</p></div>
@@ -4023,23 +4081,25 @@ function makeTestView(){
     <div class="field"><label>Bubble sheet</label><p class="help" style="margin:6px 0 0">Printed from this app — any number of items and choices.</p></div>
     <div class="field"><label>Versions</label><div class="seg">${[[1,'One version'],[2,'A and B (same questions, shuffled)']].map(([k,l])=>`<button class="${m.vers===k?'on':''}" data-act="mtSet" data-k="vers" data-v="${k}" ${school&&k===2?'disabled':''}>${l}</button>`).join('')}</div>${school?'<p class="help">The school sheet has no version mark, so it’s one version.</p>':''}</div>
   </div>
-  ${topics.length>1?`<div class="card" style="margin-top:8px"><b>Topics</b><p class="help">Untick a topic to leave it out.</p><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${topics.map(t=>`<label class="pill" style="cursor:pointer;gap:6px;display:inline-flex;align-items:center"><input type="checkbox" data-mtt="${esc(t)}" ${m.topics[t]!==false?'checked':''}> ${esc(t)}</label>`).join('')}</div></div>`:''}
-  <div class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>How many from each ${L.kind?esc(L.kind):'group'}?</b>
+  ${m.mode==='pick'?mtPickPanel(b,L):''}
+  ${m.mode!=='pick'&&topics.length>1?`<div class="card" style="margin-top:8px"><b>Topics</b><p class="help">Untick a topic to leave it out.</p><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${topics.map(t=>`<label class="pill" style="cursor:pointer;gap:6px;display:inline-flex;align-items:center"><input type="checkbox" data-mtt="${esc(t)}" ${m.topics[t]!==false?'checked':''}> ${esc(t)}</label>`).join('')}</div></div>`:''}
+  ${m.mode==='pick'?'':`<div class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>How many from each ${L.kind?esc(L.kind):'group'}?</b>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="mtFill" data-k="even">Even spread</button><button class="btn small" data-act="mtFill" data-k="all">Use everything</button><button class="btn small" data-act="mtFill" data-k="clear">Clear all</button></div></div>
     ${L.levels.map(l=>`<div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)"><div><b>${esc(l)}</b><br><small class="dim">${av[l]||0} available</small></div>
       <div class="spin" style="max-width:160px"><button type="button" data-act="mtCount" data-l="${esc(l)}" data-d="-1" aria-label="Fewer ${esc(l)}">−</button><input type="number" min="0" max="${av[l]||0}" value="${m.counts[l]||0}" data-mtc="${esc(l)}" aria-label="${esc(l)} questions"><button type="button" data-act="mtCount" data-l="${esc(l)}" data-d="1" aria-label="More ${esc(l)}">+</button></div></div>`).join('')}
-    <div style="display:flex;justify-content:space-between;padding-top:10px;font-weight:700"><span>Total questions</span><span id="mtTot">${tot}</span></div></div>
+    <div style="display:flex;justify-content:space-between;padding-top:10px;font-weight:700"><span>Total questions</span><span id="mtTot">${tot}</span></div></div>`}
   ${err?`<div class="alert warn">${err}</div>`:''}
   <div class="actions"><button class="btn" data-act="qbOpen" data-id="${b.id}">${ICON.back} Back</button>
-    <button class="btn ${m.items?'':'primary'}" data-act="mtGenerate" ${tot&&!err?'':'disabled'}>${m.items?'↻ Pick again with these numbers':'Generate & preview'}</button>
+    ${m.mode==='pick'&&m.items?'':`<button class="btn ${m.items?'':'primary'}" data-act="mtGenerate" ${tot&&!err?'':'disabled'}>${m.mode==='pick'?'Preview the test':m.items?'↻ Pick again with these numbers':'Generate & preview'}</button>`}
     ${m.items?`<button class="btn primary" data-act="mtCreate" ${err?'disabled':''}>Create the exam →</button>`:''}</div>
   ${prev}
   </section>`;
 }
 function mtGenerate(){
   const m=UI.mt,{L,pool}=mtPool();let set=[];
-  L.levels.forEach(l=>{const n=+m.counts[l]||0;if(!n)return;set=set.concat(shuffleArr(pool.filter(q=>L.lv(q)===l)).slice(0,n))});
-  m.items=shuffleArr(set).map(q=>({q:q.q,options:Object.assign({},q.options),correct:q.correct,level:L.lv(q),topic:q.content||'',objective:q.objective||'',qid:q.id}));
+  if(m.mode==='pick')set=mtPicked();   // the teacher's own picks, in bank order (Shuffle the order is one click away)
+  else{L.levels.forEach(l=>{const n=+m.counts[l]||0;if(!n)return;set=set.concat(shuffleArr(pool.filter(q=>L.lv(q)===l)).slice(0,n))});set=shuffleArr(set)}
+  m.items=set.map(q=>({q:q.q,options:Object.assign({},q.options),correct:q.correct,level:L.lv(q),topic:q.content||'',objective:q.objective||'',qid:q.id}));
 }
 function mtCreate(){
   const m=UI.mt;if(!m.items||!m.items.length)return;
@@ -4080,7 +4140,22 @@ function itemInfo(i,v){const it=testItems(v||0)[i];return it?{q:it.q,level:it.le
 Object.assign(ACT,{
   goBanks:()=>{UI.view='qbanks';render();window.scrollTo({top:0})},
   qbHome:()=>{UI.view='qbanks';render()},
-  qbOpen:b=>{UI.qbId=b.dataset.id;UI.qbFind='';UI.view='qbank';render();window.scrollTo({top:0})},
+  qbOpen:b=>{UI.qbId=b.dataset.id;UI.qbFind='';UI.qbTopic=null;UI.qbSel={};UI.view='qbank';render();window.scrollTo({top:0})},
+  qbTopic:b=>{const bk=LIB.banks[UI.qbId];if(!bk)return;const i=+b.dataset.i,topics=[...new Set(bk.questions.map(topicOf))].sort();
+    UI.qbTopic=i<0?null:(topics[i]||null);UI.qbSel={};render()},
+  qbSelNone:()=>{UI.qbSel={};document.querySelectorAll('input[data-qbsel]').forEach(x=>x.checked=false);qbSelUpdate()},
+  qbDelSel:()=>{const bk=LIB.banks[UI.qbId];if(!bk)return;const sel=UI.qbSel||{};
+    const gone=bk.questions.filter(q=>sel[qid(q)]),n=gone.length;if(!n){toast('Tick the questions to delete first.','bad');return}
+    const word=n===1?'question':'questions';
+    confirmBox(`Delete ${n} ${word}?`,
+      `The following ${n===1?'item':n+' items'} will be deleted from the <b>${esc(bk.subject)}</b> bank:
+      <ol class="qb-dellist">${gone.map(q=>`<li>${esc(q.q)} <small class="dim">· ${esc(topicOf(q))}</small></li>`).join('')}</ol>
+      Tests and exams you already made keep their questions. To get these back you would have to upload them again.`,
+      [{label:`Confirm — delete ${n} ${word}`,cls:'danger',fn:()=>{
+        const b2=LIB.banks[bk.id];if(!b2)return;
+        b2.questions=b2.questions.filter(q=>!sel[qid(q)]);b2.updatedAt=Date.now();libSave();
+        UI.qbSel={};if(UI.qbTopic&&!b2.questions.some(q=>topicOf(q)===UI.qbTopic))UI.qbTopic=null;
+        render();toast(`${n} ${word} deleted`)}}])},
   qbTemplate:()=>saveFile('question-bank-template.csv','﻿'+TEMPLATE_CSV,'text/csv'),
   qbSample:()=>saveFile('question-bank-example.csv','﻿'+SAMPLE_CSV,'text/csv'),
   qbUpload:()=>{const sel=$('#qbSubj');let s=sel?sel.value:'';
@@ -4107,7 +4182,10 @@ Object.assign(ACT,{
       let left=want,guard=0;while(left>0&&guard++<500){let moved=false;for(const l of ls){if(left<=0)break;if(m.counts[l]<av[l]){m.counts[l]++;left--;moved=true}}if(!moved)break}}
     m.items=null;render()},
   mtGenerate:()=>{mtGenerate();render();setTimeout(()=>{const p=document.querySelector('[data-act=mtCreate]');if(p)p.scrollIntoView({behavior:'smooth',block:'center'})},50)},
-  mtShuffle:()=>{mtGenerate();render()},
+  mtShuffle:()=>{const m=UI.mt;if(m.mode==='pick'&&m.items)m.items=shuffleArr(m.items.slice());else mtGenerate();render()},
+  mtMode:b=>{const m=UI.mt;if((m.mode||'auto')===b.dataset.v)return;m.mode=b.dataset.v;m.pick=m.pick||{};m.items=null;render()},
+  mtPickTopic:b=>{const m=UI.mt,bk=LIB.banks[m.bankId];if(!bk)return;const i=+b.dataset.i,topics=[...new Set(bk.questions.map(topicOf))].sort();m.pickTopic=i<0?null:(topics[i]||null);render()},
+  mtPickClear:()=>{const m=UI.mt;m.pick={};m.items=null;render()},
   mtCreate:()=>mtCreate(),
   testKit:()=>testKitModal(),
   dlKeySheet:()=>dlKeySheet(),
@@ -4119,15 +4197,27 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset&&t.dataset.mt&&UI.mt){UI.mt[t.dataset.mt]=t.value;return}
   if(t.dataset&&t.dataset.mtc!=null&&UI.mt){const av=mtAvail(),l=t.dataset.mtc;UI.mt.counts[l]=Math.max(0,Math.min(av[l]||0,+t.value||0));UI.mt.items=null;const x=$('#mtTot');if(x)x.textContent=mtTotal();return}
+  if(t.id==='mtFind'&&UI.mt){UI.mt.pickFind=t.value;clearTimeout(UI.mtT);UI.mtT=setTimeout(()=>{const pos=t.selectionStart;render();const n=$('#mtFind');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}},250)}
   if(t.id==='qbFind'){UI.qbFind=t.value;clearTimeout(UI.qbT);UI.qbT=setTimeout(()=>{const pos=t.selectionStart;render();const n=$('#qbFind');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}},250)}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset&&t.dataset.mt==='classId'&&UI.mt){UI.mt.classId=t.value}
+  if(t.dataset&&t.dataset.mtpick&&UI.mt){const m=UI.mt;m.pick=m.pick||{};if(t.checked)m.pick[t.dataset.mtpick]=true;else delete m.pick[t.dataset.mtpick];if(m.items){m.items=null;render()}else{mtPickUpdate();mtPickTopicCounts()}}
+  if(t.id==='mtPickAll'&&UI.mt){const m=UI.mt;m.pick=m.pick||{};document.querySelectorAll('input[data-mtpick]').forEach(x=>{x.checked=t.checked;if(t.checked)m.pick[x.dataset.mtpick]=true;else delete m.pick[x.dataset.mtpick]});if(m.items){m.items=null;render()}else{mtPickUpdate();mtPickTopicCounts()}}
   if(t.dataset&&t.dataset.mtc!=null&&UI.mt)render();
   if(t.dataset&&t.dataset.mtt!=null&&UI.mt)ACT.mtTopic(t);
   if(t.dataset&&t.dataset.bank){UI.bank=UI.bank||{};UI.bank[t.dataset.bank]=t.dataset.bank==='min'?+t.value:t.value;if(t.dataset.bank==='term')UI.bank.classId='';render()}
   if(t.id==='qbSubj'&&t.value!=='__new')UI.qbSubj=t.value;
+  if(t.dataset&&t.dataset.qbsel){UI.qbSel=UI.qbSel||{};if(t.checked)UI.qbSel[t.dataset.qbsel]=true;else delete UI.qbSel[t.dataset.qbsel];qbSelUpdate()}
+  if(t.id==='qbSelAll'){UI.qbSel=UI.qbSel||{};document.querySelectorAll('input[data-qbsel]').forEach(x=>{x.checked=t.checked;if(t.checked)UI.qbSel[x.dataset.qbsel]=true;else delete UI.qbSel[x.dataset.qbsel]});qbSelUpdate()}
+});
+/* after any redraw, restore the half-ticked look of the "tick all" boxes (HTML can't set it) */
+(function(){const r0=render;render=function(){const out=r0.apply(this,arguments);try{if($('#mtPickAll'))mtPickUpdate();if($('#qbSelAll'))qbSelUpdate()}catch(e){}return out}})();
+/* clicking anywhere on a question row ticks its box */
+document.addEventListener('click',e=>{
+  const tr=e.target.closest&&e.target.closest('tr[data-qbrow],tr[data-mtrow]');if(!tr||e.target.closest('input,a,button'))return;
+  const x=tr.querySelector('input[data-qbsel],input[data-mtpick]');if(!x)return;x.checked=!x.checked;x.dispatchEvent(new Event('change',{bubbles:true}));
 });
 (function(){
   const inp=document.createElement('input');inp.type='file';inp.id='fileBank';inp.hidden=true;inp.accept='.csv,.txt,.tsv,.xlsx,.xls,text/csv';document.body.appendChild(inp);
